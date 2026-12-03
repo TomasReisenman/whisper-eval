@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>De la voz al dashboard — TP NLP</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/reveal.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/theme/black.min.css">
+<style>
+:root{--acc:#4fc3f7;--acc2:#ffb74d;--bad:#ef5350;--ok:#66bb6a}
+.reveal{font-size:30px}
+.reveal h1,.reveal h2,.reveal h3{text-transform:none;color:#fff}
+.reveal h2{font-size:1.5em;margin-bottom:.5em}
+.reveal h3{font-size:1em;color:var(--acc)}
+.reveal ul,.reveal ol{display:block}
+.reveal li{margin:.25em 0}
+.cols{display:flex;gap:1.2em;align-items:stretch;text-align:left}
+.cols>div{flex:1}
+.card{background:#1e2530;border-left:5px solid var(--acc);padding:.5em .8em;border-radius:6px;text-align:left;font-size:.85em}
+.card.o{border-color:var(--acc2)}.card.g{border-color:var(--ok)}.card.r{border-color:var(--bad)}
+.card b{color:var(--acc)}
+.card.o b{color:var(--acc2)}
+code,.mono{font-family:Consolas,monospace;color:var(--acc2)}
+.flow{display:flex;align-items:center;justify-content:center;gap:.4em;flex-wrap:wrap;font-size:.75em}
+.flow .box{background:#1e2530;border:2px solid var(--acc);padding:.4em .7em;border-radius:8px}
+.flow .arr{color:var(--acc2);font-size:1.3em}
+table{font-size:.7em;margin:auto}
+th{color:var(--acc)}
+td.loss{color:var(--bad);font-weight:bold}
+.tok{display:inline-block;padding:.1em .4em;border-radius:4px;margin:.1em;background:#2b3442}
+.tok.t{background:#0277bd}.tok.d{background:#ef6c00}
+.small{font-size:.65em;color:#aaa}
+.big{font-size:2em;color:var(--acc2);font-weight:bold}
+</style>
+</head>
+<body>
+<div class="reveal"><div class="slides">
+
+<section>
+<h2>De la voz al dashboard</h2>
+<h3>Intención y entidades en pedidos de voz en español, y cuánto se pierde por la transcripción</h3>
+<p class="small">TP NLP · Universidad de Palermo · Speech-MASSIVE es-ES + Whisper</p>
+</section>
+
+<section>
+<h2>Objetivo principal</h2>
+<p>Si un asistente de voz entiende mal un pedido, ¿falló la <b>transcripción</b> (ASR) o el <b>análisis del texto</b>?</p>
+<div class="cols">
+<div class="card"><b>Pregunta</b><br>¿Cuánto se pierde en intención, escenario y entidades cuando el texto viene de Whisper en lugar del texto de referencia, sobre las <u>mismas frases</u>?</div>
+<div class="card o"><b>Usuarios</b><br>Analistas de operaciones y diseñadores de conversación que monitorean la demanda en un dashboard.</div>
+</div>
+<p class="small">Aporte: no es un modelo nuevo, es un diseño de evaluación que separa error de ASR y error de análisis.</p>
+</section>
+
+<section>
+<h2>Intención, escenario y slots</h2>
+<p>Frase: <span class="tok">pon una alarma para el</span><span class="tok t">martes</span><span class="tok">a las</span><span class="tok t">7</span></p>
+<div class="cols">
+<div class="card"><b>Escenario</b><br>El tema general (18 posibles). Aquí: <code>alarm</code></div>
+<div class="card o"><b>Intención</b><br>La acción concreta dentro del tema (60 posibles). Aquí: <code>alarm_set</code></div>
+<div class="card g"><b>Slots (entidades)</b><br>Datos del pedido: tipo + valor.<br><code>date=martes</code>, <code>time=7</code></div>
+</div>
+<p class="small">Ejemplo: <code>alarm_set</code> y <code>alarm_query</code> son intenciones distintas del mismo escenario <code>alarm</code>.</p>
+</section>
+
+<section>
+<h2>Diseño del experimento</h2>
+<div class="flow">
+<div class="box">Audio</div><span class="arr">→</span>
+<div class="box">Whisper (ASR)</div><span class="arr">→</span>
+<div class="box">Texto Whisper</div><span class="arr">→</span>
+<div class="box">Modelo</div><span class="arr">→</span>
+<div class="box">Intención · Escenario · Slots</div>
+</div>
+<br>
+<div class="cols">
+<div class="card"><b>Condición A</b><br>Modelos sobre el <u>texto de referencia</u> → mide el error del análisis.</div>
+<div class="card o"><b>Condición B</b><br>Mismos modelos, sin reentrenar, sobre el <u>texto de Whisper</u>.</div>
+</div>
+<p><b>Pérdida = A − B</b> = lo atribuible a la transcripción.</p>
+<p class="small">Entrenamiento: MASSIVE es-ES (11.514 frases). Test: 2.974 frases emparejadas con su audio (Speech-MASSIVE-test).</p>
+</section>
+
+<section>
+<h2>TF-IDF en simple</h2>
+<p>Convierte una frase en números según <b>qué palabras usa</b> y <b>qué tan distintivas son</b>.</p>
+<div class="cols">
+<div class="card"><b>TF (frecuencia)</b><br>Cuántas veces aparece la palabra en la frase.</div>
+<div class="card o"><b>IDF (rareza)</b><br>Palabras comunes ("el", "a") pesan poco; palabras raras ("alarma", "lluvia") pesan mucho.</div>
+</div>
+<p>Resultado: un vector donde las palabras que <b>identifican el tema</b> se destacan.</p>
+<p class="small">No entiende orden ni contexto: solo qué palabras hay.</p>
+</section>
+
+<section>
+<h2>BERT en simple</h2>
+<p>Modelo de lenguaje preentrenado con millones de textos en español. Lee la frase <b>completa</b> y representa cada palabra <b>según su contexto</b>.</p>
+<div class="cols">
+<div class="card"><b>Ventaja</b><br>Entiende contexto y significado, no solo palabras sueltas.</div>
+<div class="card o"><b>Fine-tuning</b><br>Se ajusta con MASSIVE para nuestras tareas concretas.</div>
+</div>
+<p class="small">Contraparte: más sensible cuando una palabra cambia por un error del ASR.</p>
+</section>
+
+<section>
+<h2>Baseline</h2>
+<div class="cols">
+<div class="card"><b>Intención y escenario</b><ol>
+<li>TF-IDF vuelve la frase un vector</li>
+<li>Regresión logística elige la clase más probable</li></ol>
+<small>Un clasificador por tarea. Da probabilidad (base de la "baja confianza").</small></div>
+<div class="card g"><b>Slots</b><br>Reglas (regex) y diccionarios: busca patrones como horas, días, lugares.<br><br><small>Conservador: si la palabra no está en el diccionario, no extrae nada.</small></div>
+</div>
+</section>
+
+<section>
+<h2>BERT y sus dos cabezas</h2>
+<div class="flow">
+<div class="box">Frase</div><span class="arr">→</span>
+<div class="box">BERT (cuerpo compartido)</div>
+</div>
+<br>
+<div class="cols">
+<div class="card"><b>Cabeza 1: intención</b><br>Mira la frase completa (resumen) y elige 1 de 60 intenciones. El escenario se deriva de la intención.</div>
+<div class="card g"><b>Cabeza 2: slots</b><br>Etiqueta <u>cada palabra</u> (token): ¿es parte de una fecha, hora, lugar…? Luego se arma el par (tipo, valor).</div>
+</div>
+<p class="small">Una "cabeza" es una capa final liviana especializada en una tarea.</p>
+</section>
+
+<section>
+<h2>Slots: de (tipo, palabra) a BIO</h2>
+<p>BERT etiqueta <b>token por token</b>, así que los slots de MASSIVE se convierten a formato <b>BIO</b>.</p>
+<div class="cols">
+<div class="card"><b>B-</b> inicio de entidad<br><b>I-</b> continúa la entidad<br><b>O</b> fuera de toda entidad</div>
+<div class="card o"><b>Ejemplo</b><br>"alarma el martes a las siete y media"</div>
+</div>
+<table>
+<tr><td>alarma</td><td>el</td><td>martes</td><td>a</td><td>las</td><td>siete</td><td>y</td><td>media</td></tr>
+<tr><td class="mono">O</td><td class="mono">O</td><td class="mono">B-date</td><td class="mono">O</td><td class="mono">O</td><td class="mono">B-time</td><td class="mono">I-time</td><td class="mono">I-time</td></tr>
+</table>
+<p class="small">Original MASSIVE: [date : martes] · [time : siete y media]. Los subtokens de BERT heredan la etiqueta de su palabra.</p>
+</section>
+
+<section>
+<h2>De BIO de vuelta a (tipo, valor)</h2>
+<div class="flow">
+<div class="box">Tokens + etiquetas BIO<br>(predicción BERT)</div><span class="arr">→</span>
+<div class="box">Se unen B + I consecutivos</div><span class="arr">→</span>
+<div class="box">Pares (tipo, valor)</div><span class="arr">→</span>
+<div class="box">Normalización</div>
+</div>
+<br>
+<p>B-time, I-time, I-time → <code>(time, "siete y media")</code></p>
+<div class="cols">
+<div class="card"><b>Normalización</b><br>Minúsculas, sin puntuación y una convención única para números y horas ("7" = "siete").</div>
+<div class="card o"><b>Por qué volver a pares</b><br>El análisis y el dashboard trabajan con <u>tipo y valor</u>, no con etiquetas por token.</div>
+</div>
+</section>
+
+<section>
+<h2>Cómo se evalúan las entidades</h2>
+<div class="cols">
+<div class="card"><b>1. Pares (tipo, valor)</b> · métrica principal<br>Acierto solo si coinciden tipo <u>y</u> valor. No depende de la posición, por eso sirve con texto de Whisper (A y B).<br><br><small>Se calcula precisión, recall y F1.</small></div>
+<div class="card g"><b>2. F1 seqeval</b> · complementaria<br>Compara los tramos BIO: coinciden tipo y límites exactos del tramo. Requiere BIO de referencia alineado a los tokens, por eso se reporta <u>solo sobre texto de referencia</u>.</div>
+</div>
+<p class="small">Whisper cambia las palabras, así que las etiquetas BIO de MASSIVE ya no se alinean con su texto: la comparación pasa a hacerse por pares.</p>
+<p class="small">Ejemplo: "martes" → "jueves": el tipo <code>date</code> es correcto pero el valor no, así que el par cuenta como error.</p>
+</section>
+
+<section>
+<h2>Métricas principales</h2>
+<table>
+<tr><th>Métrica</th><th>Qué mide</th></tr>
+<tr><td><b>Accuracy</b></td><td>% de frases con intención / escenario correctos</td></tr>
+<tr><td><b>Macro-F1</b></td><td>Promedio del F1 por clase: pesa igual a las clases chicas</td></tr>
+<tr><td><b>F1 de pares (tipo, valor)</b></td><td>Acierto de entidades: cuentan solo si coinciden tipo <u>y</u> valor</td></tr>
+<tr><td><b>WER</b></td><td>% de palabras mal transcriptas (sustituciones + inserciones + omisiones)</td></tr>
+<tr><td><b>Pérdida A − B</b></td><td>Cuánto cae cualquier métrica por pasar de texto de referencia a Whisper</td></tr>
+<tr><td><b>% baja confianza</b></td><td>Frases con probabilidad máxima bajo el umbral</td></tr>
+</table>
+<p class="small">Whisper-small: WER global 10,6 % · 65,5 % de los audios sin errores.</p>
+</section>
+
+<section>
+<h2>Resultados (test, n = 2.974)</h2>
+<table>
+<tr><th>Modelo</th><th>Métrica</th><th>A (ref.)</th><th>B (Whisper)</th><th>Pérdida</th></tr>
+<tr><td rowspan="3">Baseline</td><td>Intención acc.</td><td>0,832</td><td>0,793</td><td class="loss">−0,039</td></tr>
+<tr><td>Escenario acc.</td><td>0,886</td><td>0,854</td><td class="loss">−0,032</td></tr>
+<tr><td>Entidades F1</td><td>0,638</td><td>0,573</td><td class="loss">−0,065</td></tr>
+<tr><td rowspan="3">BERT</td><td>Intención acc.</td><td>0,870</td><td>0,812</td><td class="loss">−0,058</td></tr>
+<tr><td>Escenario acc.</td><td>0,915</td><td>0,868</td><td class="loss">−0,046</td></tr>
+<tr><td>Entidades F1</td><td>0,709</td><td>0,578</td><td class="loss">−0,131</td></tr>
+</table>
+<p class="small">Con transcripción se conserva ~80 % en intención y 85–87 % en escenario.</p>
+</section>
+
+<section>
+<h2>Entidades: lo que más se pierde</h2>
+<p>Un cambio dentro del valor ("martes" → "jueves") invalida el par completo.</p>
+<table>
+<tr><th>Modelo</th><th>Pérdida total</th><th>Por detección</th><th>Por valor erróneo</th></tr>
+<tr><td>Baseline</td><td>6,5 pts</td><td>4,8</td><td>1,7</td></tr>
+<tr><td>BERT</td><td>13,1 pts</td><td>5,7</td><td class="loss">7,4</td></tr>
+</table>
+<br>
+<p>BERT gana en texto limpio (0,709 vs 0,638) pero con Whisper <b>la ventaja casi desaparece</b> (0,578 vs 0,573).</p>
+</section>
+
+<section>
+<h2>Baja confianza</h2>
+<table>
+<tr><th>Modelo</th><th>% marcado A → B</th><th>Error marcados / aceptados (B)</th><th>Errores cubiertos</th></tr>
+<tr><td>Baseline</td><td>9,8 → 13,4</td><td>0,658 / 0,137</td><td>43 %</td></tr>
+<tr><td>BERT</td><td>10,8 → 15,4</td><td>0,636 / 0,106</td><td>52 %</td></tr>
+</table>
+<ul>
+<li>Whisper aumenta la duda del clasificador.</li>
+<li>Útil para intención; señal más débil para entidades (la confianza es de la intención).</li>
+<li>No es detección fuera de dominio ni escalamiento.</li>
+</ul>
+</section>
+
+<section>
+<h2>Conclusiones</h2>
+<ul>
+<li>Con habla limpia (WER 10,6 %), usar Whisper cuesta <b>4–6 pts</b> en intención, <b>3–5 pts</b> en escenario y <b>6,5–13 pts</b> de F1 en entidades.</li>
+<li><b>Escenario</b> es lo más robusto (clase más gruesa): ideal para el KPI de volumen del dashboard.</li>
+<li><b>BERT</b> es mejor extractor sobre texto limpio, pero pierde casi el doble: detecta la entidad con <u>valor equivocado</u>.</li>
+<li><b>Baseline</b> es conservador y más robusto al ruido del ASR.</li>
+<li>La baja confianza anticipa cerca de la mitad de los errores de intención revisando solo ~15 %.</li>
+</ul>
+<p class="small">Límites: frases sueltas, habla leída y limpia, sin fechas ni resolución; los resultados serán optimistas frente a un call center real.</p>
+</section>
+
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/reveal.min.js"></script>
+<script>Reveal.initialize({hash:true,width:1280,height:720,transition:'slide',controls:true,progress:true});</script>
+</body>
+</html>
